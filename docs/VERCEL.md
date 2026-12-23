@@ -11,6 +11,8 @@ Visitors and the mobile app only use the website's address. `api/proxy.js` in th
 
 The database is the MongoDB of the first version (Atlas, `MONGODB_URI`). When that variable is set the backend uses MongoDB, otherwise MySQL. Both have the same functions, in `src/store/mongo.js` and `src/store/mysql.js`: a change in one belongs in the other too.
 
+The functions run in `iad1` (`regions` in both `vercel.json` files), like the first version.
+
 What else is different from the server, all switched on by the `VERCEL` variable that Vercel sets itself: rate limits are kept in the database, mail sent after the answer keeps the function alive, and the clean-up runs once a day as a cron job.
 
 ## 1. Environment variables
