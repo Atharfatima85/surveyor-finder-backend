@@ -11,6 +11,7 @@ const { requireAuth } = require('../middleware/auth');
 const sessions = require('../services/sessions');
 const codes = require('../services/email-codes');
 const mailer = require('../services/mailer');
+const { inBackground } = require('../services/background');
 const { newPassword, currentPassword, hashPassword, verifyPassword } = require('../services/passwords');
 
 const router = express.Router();
@@ -140,9 +141,9 @@ router.post('/logout', validate(RefreshSchema), async (req, res) => {
 // Always gives the same answer, so nobody can find out who has an account.
 router.post('/forgot-password', ipLimit(10), validate(z.object({ email })), (req, res) => {
   res.json({ ok: true });
-  sendResetCode(req.body.email).catch((error) => {
+  inBackground(sendResetCode(req.body.email).catch((error) => {
     if (!(error instanceof AppError)) console.error(`[auth] password reset failed: ${error.message}`);
-  });
+  }));
 });
 
 async function sendResetCode(address) {

@@ -9,11 +9,11 @@ const { runMigrations } = require('../src/db/migrate');
 
 after(() => db.close());
 
-const ALL_TABLES = ['email_codes', 'refresh_tokens', 'schema_migrations', 'surveyors', 'users'];
+const ALL_TABLES = ['email_codes', 'rate_limits', 'refresh_tokens', 'schema_migrations', 'surveyors', 'users'];
 const tables = async () => (await db.query('SELECT table_name AS name FROM information_schema.tables WHERE table_schema = DATABASE()')).map((row) => row.name).sort();
 
 test('migrations build an empty database, run only once and notice edited files', async () => {
-  for (const table of ['surveyors', 'email_codes', 'refresh_tokens', 'users', 'schema_migrations']) await db.query(`DROP TABLE IF EXISTS ${table}`);
+  for (const table of ['surveyors', 'email_codes', 'refresh_tokens', 'users', 'rate_limits', 'schema_migrations']) await db.query(`DROP TABLE IF EXISTS ${table}`);
   const log = [];
   const run = (options) => runMigrations({ log: (line) => log.push(line), ...options });
   await run({ statusOnly: true });

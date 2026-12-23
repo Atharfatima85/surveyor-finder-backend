@@ -18,6 +18,7 @@
     "node": ">=20"
   },
   "dependencies": {
+    "@vercel/functions": "^4.0.7",
     "bcryptjs": "^3.0.3",
     "compression": "^1.8.2",
     "dotenv": "^16.6.1",

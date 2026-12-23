@@ -1,5 +1,7 @@
 # Deploy on the Hostinger VPS (CloudPanel + PM2)
 
+Not in use yet: the site runs on Vercel for now, see [VERCEL.md](VERCEL.md).
+
 General step-by-step guide: `D:\Aurex\setup-folders\AUREX-VPS-NAYI-SITE-GUIDE`. This file has only what is specific to Nearest Surveyor.
 
 One Node process serves the API and the website. Run exactly one instance: rate limits are kept in memory.

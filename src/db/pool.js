@@ -14,7 +14,11 @@ function connectionOptions() {
 
 function getPool() {
   if (!pool) {
-    pool = mysql.createPool({ ...connectionOptions(), connectionLimit: 10, queueLimit: 100, connectTimeout: 10000 });
+    const { vercel } = getConfig();
+    // On Vercel many small instances share the database, and an idle one must not hold connections.
+    const size = vercel ? { connectionLimit: 3, maxIdle: 1, idleTimeout: 5000 } : { connectionLimit: 10 };
+    pool = mysql.createPool({ ...connectionOptions(), ...size, queueLimit: 100, connectTimeout: 10000 });
+    if (vercel) require('@vercel/functions').attachDatabasePool(pool.pool);
     // DATETIME columns hold UTC, so every connection is pinned to UTC.
     pool.pool.on('connection', (connection) => connection.query("SET time_zone = '+00:00'"));
   }

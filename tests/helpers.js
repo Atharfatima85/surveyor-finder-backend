@@ -15,7 +15,7 @@ const geoService = require('../src/services/geo');
 const { outbox } = require('../src/services/mailer');
 
 const PASSWORD = 'Passw0rd-one';
-const TABLES = ['surveyors', 'email_codes', 'refresh_tokens', 'users'];
+const TABLES = ['surveyors', 'email_codes', 'refresh_tokens', 'rate_limits', 'users'];
 
 // What the fake location services answer. A test may replace any of these.
 const geo = {};
@@ -81,8 +81,8 @@ async function reset() {
 }
 
 /** Sends a request and returns { status, body, text, cookie }. `raw` is sent as it is. */
-async function api(method, path, { token, cookie, body, raw } = {}) {
-  const headers = {};
+async function api(method, path, { token, cookie, body, raw, headers: extra } = {}) {
+  const headers = { ...extra };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (cookie) headers.Cookie = cookie;
   if (body !== undefined || raw !== undefined) headers['Content-Type'] = 'application/json';

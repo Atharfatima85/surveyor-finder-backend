@@ -2,6 +2,7 @@
 
 const nodemailer = require('nodemailer');
 const { getConfig } = require('../config/env');
+const { inBackground } = require('./background');
 
 const MAX_ATTEMPTS = 3;
 
@@ -50,7 +51,7 @@ async function sendMail({ to, subject, paragraphs, code }) {
 
 /** For mail that must not fail or delay the request. */
 function sendInBackground(message) {
-  sendMail(message).catch((error) => console.error(`[mail] could not send "${message.subject}": ${error.message}`));
+  inBackground(sendMail(message).catch((error) => console.error(`[mail] could not send "${message.subject}": ${error.message}`)));
 }
 
 module.exports = { sendMail, sendInBackground, outbox };
