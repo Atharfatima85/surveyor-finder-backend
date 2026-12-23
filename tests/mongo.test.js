@@ -37,3 +37,18 @@ test('the records of the first version are completed once and work like all othe
   await store.prepare({ log: () => {} });
   assert.equal((await list())[0].isAvailable, false);
 });
+
+test('old records without days and times are shown and found with the defaults of the first version', async () => {
+  await store.database().collection('surveyors').insertOne({
+    name: 'Cat', phone: '07700900123', address: '1 Example Street, London E1 6BG', latitude: 51.5168, longitude: -0.0743, postcode: 'E1 6BG',
+    isAvailable: true, createdAt: new Date(), __v: 0,
+  });
+  await store.prepare({ log: () => {} });
+  const { token } = await createUser({ role: 'admin' });
+  const [cat] = (await api('GET', '/admin/surveyors', { token })).body.surveyors;
+  assert.deepEqual([cat.areas, cat.availableDays, cat.timeSlots], [[], ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'], ['Morning', 'Evening']]);
+
+  const found = async (filter) => (await api('GET', `/search?q=E1${filter}`, { token })).body.results.length;
+  assert.deepEqual(await Promise.all(['', '&day=Friday', '&day=Sunday', '&slot=Evening', '&slot=Afternoon', '&day=Monday&slot=Morning'].map(found)), [1, 1, 0, 1, 0, 1]);
+  assert.equal('availableDays' in (await store.database().collection('surveyors').findOne({ name: 'Cat' })), false); // the record stays as it was
+});

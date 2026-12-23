@@ -35,6 +35,12 @@ const radians = (degrees) => (degrees * Math.PI) / 180;
 
 const toUser = (doc) => doc && { ...doc, id: String(doc._id) };
 
+// Some records of the first version have no days or times. That version read them as these, without storing them.
+const DEFAULT_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+const DEFAULT_SLOTS = ['Morning', 'Evening'];
+/** Matches the value; null also matches records without the field, for a value that they have by default. */
+const has = (value, defaults) => (defaults.includes(value) ? { $in: [value, null] } : value);
+
 const toListing = (doc) => doc && {
   id: String(doc._id),
   user_id: doc.userId ? String(doc.userId) : null,
@@ -44,9 +50,9 @@ const toListing = (doc) => doc && {
   postcode: doc.postcode,
   latitude: doc.latitude,
   longitude: doc.longitude,
-  areas: doc.areas,
-  available_days: doc.availableDays,
-  time_slots: doc.timeSlots,
+  areas: doc.areas ?? [],
+  available_days: doc.availableDays ?? DEFAULT_DAYS,
+  time_slots: doc.timeSlots ?? DEFAULT_SLOTS,
   is_available: doc.isAvailable,
   status: doc.status,
   rejection_reason: doc.rejectionReason ?? null,
@@ -258,7 +264,7 @@ function make(session) {
     },
     /** Published listings, the nearest in a straight line first, with straight_miles. Reads all that match, which is fine for thousands. */
     async nearestListings(place, { day, slot, limit }) {
-      const docs = await listings().find({ status: 'approved', isAvailable: true, ...(day ? { availableDays: day } : {}), ...(slot ? { timeSlots: slot } : {}) }).toArray();
+      const docs = await listings().find({ status: 'approved', isAvailable: true, ...(day ? { availableDays: has(day, DEFAULT_DAYS) } : {}), ...(slot ? { timeSlots: has(slot, DEFAULT_SLOTS) } : {}) }).toArray();
       const ownerIds = docs.map((doc) => doc.userId).filter(Boolean);
       const active = ownerIds.length ? await users().find({ _id: { $in: ownerIds }, status: 'active' }, { projection: { _id: 1 } }).toArray() : [];
       const activeIds = new Set(active.map((user) => String(user._id)));
