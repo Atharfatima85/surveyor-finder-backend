@@ -1,7 +1,7 @@
 'use strict';
 
 const { z } = require('zod');
-const db = require('../db/pool');
+const store = require('../store');
 const geo = require('./geo');
 const { AppError } = require('../middleware/errors');
 
@@ -43,9 +43,6 @@ const SearchSchema = z.object({
   slot: z.enum(SLOTS).optional(),
 });
 
-// MySQL returns JSON columns parsed, MariaDB returns text.
-const list = (value) => (typeof value === 'string' ? JSON.parse(value) : value);
-
 /** Everything about a listing: for its owner and for administrators only. */
 const toFull = (row) => ({
   id: String(row.id),
@@ -53,9 +50,9 @@ const toFull = (row) => ({
   phone: row.phone,
   address: row.address,
   postcode: row.postcode,
-  areas: list(row.areas),
-  availableDays: list(row.available_days),
-  timeSlots: list(row.time_slots),
+  areas: row.areas,
+  availableDays: row.available_days,
+  timeSlots: row.time_slots,
   isAvailable: Boolean(row.is_available),
   status: row.status,
   rejectionReason: row.rejection_reason,
@@ -70,9 +67,9 @@ const toPublic = (row) => ({
   name: row.name,
   phone: row.phone,
   postcodeArea: geo.outcodeOf(row.postcode),
-  areas: list(row.areas),
-  availableDays: list(row.available_days),
-  timeSlots: list(row.time_slots),
+  areas: row.areas,
+  availableDays: row.available_days,
+  timeSlots: row.time_slots,
 });
 
 async function coordinatesFor(postcode) {
@@ -83,24 +80,10 @@ async function coordinatesFor(postcode) {
   return place;
 }
 
-const values = (data, place) => [
-  data.name, data.phone, data.address, data.postcode, place.latitude, place.longitude,
-  JSON.stringify(data.areas), JSON.stringify(data.availableDays), JSON.stringify(data.timeSlots), data.isAvailable ? 1 : 0,
-];
-
 async function create(data, { userId = null, status }) {
-  const place = await coordinatesFor(data.postcode);
-  try {
-    const result = await db.query(
-      `INSERT INTO surveyors (name, phone, address, postcode, latitude, longitude, areas, available_days, time_slots, is_available, user_id, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [...values(data, place), userId, status]
-    );
-    return String(result.insertId);
-  } catch (error) {
-    if (error.code === 'ER_DUP_ENTRY') throw new AppError(409, 'LISTING_EXISTS', 'You already have a listing.');
-    throw error;
-  }
+  const id = await store.addListing(data, await coordinatesFor(data.postcode), { userId, status });
+  if (!id) throw new AppError(409, 'LISTING_EXISTS', 'You already have a listing.');
+  return id;
 }
 
 /**
@@ -109,24 +92,18 @@ async function create(data, { userId = null, status }) {
  */
 async function update(id, data, { byOwner }) {
   const place = await coordinatesFor(data.postcode);
-  await db.transaction(async (run) => {
-    const [row] = await run('SELECT * FROM surveyors WHERE id = ? FOR UPDATE', [id]);
+  await store.transaction(async (tx) => {
+    const row = await tx.lockListing(id);
     if (!row) throw new AppError(404, 'NOT_FOUND', 'This listing no longer exists.');
     const identityChanged = ['name', 'phone', 'address', 'postcode'].some((field) => row[field] !== data[field]);
     const review = byOwner && (identityChanged || row.status === 'rejected');
-    await run(
-      `UPDATE surveyors SET name = ?, phone = ?, address = ?, postcode = ?, latitude = ?, longitude = ?, areas = ?, available_days = ?, time_slots = ?,
-              is_available = ?, status = ?, rejection_reason = ?, version = version + 1 WHERE id = ?`,
-      [...values(data, place), review ? 'pending' : row.status, review ? null : row.rejection_reason, id]
-    );
+    await tx.updateListing(id, data, place, { status: review ? 'pending' : row.status, rejectionReason: review ? null : row.rejection_reason });
   });
 }
 
-async function findFull(where, value) {
-  const [row] = await db.query(
-    `SELECT s.*, u.email AS owner_email FROM surveyors s LEFT JOIN users u ON u.id = s.user_id WHERE ${where === 'owner' ? 's.user_id' : 's.id'} = ?`,
-    [value]
-  );
+/** by: 'id' or 'owner'. */
+async function findFull(by, value) {
+  const row = await store.findListing(by, value);
   return row ? toFull(row) : null;
 }
 
@@ -134,26 +111,8 @@ async function search({ q, day, slot }) {
   const place = await geo.locate(q);
   if (!place) throw new AppError(404, 'PLACE_NOT_FOUND', 'We could not find that place. Check the spelling or try a UK postcode.');
 
-  const conditions = ["s.status = 'approved'", 's.is_available = 1', "(s.user_id IS NULL OR u.status = 'active')"];
-  const filters = [];
-  if (day) {
-    conditions.push('JSON_CONTAINS(s.available_days, ?)');
-    filters.push(JSON.stringify(day));
-  }
-  if (slot) {
-    conditions.push('JSON_CONTAINS(s.time_slots, ?)');
-    filters.push(JSON.stringify(slot));
-  }
   // The nearest in a straight line first; only those get a (slower) road distance.
-  const rows = await db.query(
-    `SELECT s.*, 3958.8 * 2 * ASIN(SQRT(LEAST(1,
-        POW(SIN(RADIANS(s.latitude - ?) / 2), 2) + COS(RADIANS(?)) * COS(RADIANS(s.latitude)) * POW(SIN(RADIANS(s.longitude - ?) / 2), 2)
-      ))) AS straight_miles
-     FROM surveyors s LEFT JOIN users u ON u.id = s.user_id
-     WHERE ${conditions.join(' AND ')}
-     ORDER BY straight_miles, s.id LIMIT ${MAX_RESULTS}`,
-    [place.latitude, place.latitude, place.longitude, ...filters]
-  );
+  const rows = await store.nearestListings(place, { day, slot, limit: MAX_RESULTS });
   if (!rows.length) return { place: place.label, distanceType: 'road', results: [] };
 
   const routes = await geo.drivingRoutes(rows, place);

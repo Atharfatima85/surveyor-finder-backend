@@ -1,6 +1,6 @@
 'use strict';
 
-const db = require('../db/pool');
+const store = require('../store');
 const { AppError } = require('./errors');
 const { verifyAccessToken } = require('../services/sessions');
 
@@ -8,14 +8,7 @@ const { verifyAccessToken } = require('../services/sessions');
 async function requireAuth(req, res, next) {
   const [scheme, token] = (req.headers.authorization || '').split(' ');
   const session = scheme === 'Bearer' && token ? verifyAccessToken(token) : null;
-  const [user] = session
-    ? await db.query(
-      `SELECT u.* FROM users u
-       WHERE u.id = ? AND u.status = 'active' AND u.email_verified_at IS NOT NULL
-         AND EXISTS (SELECT 1 FROM refresh_tokens t WHERE t.family_id = ? AND t.user_id = u.id AND t.revoked_at IS NULL)`,
-      [session.userId, session.familyId]
-    )
-    : [];
+  const user = session && await store.sessionUser(session.userId, session.familyId);
   if (!user) throw new AppError(401, 'UNAUTHENTICATED', 'Please sign in.');
   req.user = user;
   req.familyId = session.familyId;

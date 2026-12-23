@@ -2,7 +2,7 @@
 
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
-const { db, geo, start, stop, reset, api, assertError, errorPaths, createUser, listingBody } = require('./helpers');
+const { store, data, geo, start, stop, reset, api, assertError, errorPaths, createUser, listingBody } = require('./helpers');
 
 before(start);
 after(stop);
@@ -16,7 +16,7 @@ beforeEach(async () => {
 const put = (changes) => api('PUT', '/listing', { token: user.token, body: listingBody(changes) });
 const get = async () => (await api('GET', '/listing', { token: user.token })).body.listing;
 const setAvailable = (isAvailable) => api('PATCH', '/listing/availability', { token: user.token, body: { isAvailable } });
-const setStatus = (status, reason = null) => db.query('UPDATE surveyors SET status = ?, rejection_reason = ?', [status, reason]);
+const setStatus = data.setListings;
 
 test('create, read, switch off and delete', async () => {
   assert.equal(await get(), null);
@@ -26,7 +26,7 @@ test('create, read, switch off and delete', async () => {
   const created = await put({ phone: '+44 (0)7700 900-123', postcode: ' e16bg ', timeSlots: ['Evening', 'Morning', 'Evening'], areas: ['Bow', 'Hackney', 'bow', 'Zoë 🏠'] });
   assert.equal(created.status, 201);
   const { id, updatedAt, ...rest } = created.body.listing;
-  assert.match(id, /^\d+$/);
+  assert.ok(store.isId(id), id);
   assert.ok(Math.abs(Date.now() - new Date(updatedAt)) < 10000, updatedAt);
   assert.deepEqual(rest, {
     name: 'Sam Surveyor', phone: '07700900123', address: '85 Commercial Street, London', postcode: 'E1 6BG', areas: ['bow', 'Hackney', 'Zoë 🏠'],
@@ -104,7 +104,7 @@ test('only a new name, phone, address or postcode needs approval again', async (
     await setStatus('approved');
     assert.equal((await put(changes)).body.listing.status, 'pending', JSON.stringify(changes));
   }
-  assert.equal(Number((await db.query('SELECT latitude FROM surveyors'))[0].latitude), 51.527);
+  assert.equal((await data.listings())[0].latitude, 51.527);
 });
 
 test('a rejected listing goes back to the queue when it is saved', async () => {
@@ -120,7 +120,7 @@ test('one listing per person, also when saved several times at once', async () =
   const answers = await Promise.all([put(), put(), put()]);
   assert.ok(answers.every((answer) => [200, 201, 409].includes(answer.status)), answers.map((answer) => answer.text).join());
   assert.equal(answers.filter((answer) => answer.status === 201).length, 1);
-  assert.equal((await db.query('SELECT id FROM surveyors')).length, 1);
+  assert.equal(await data.count('surveyors'), 1);
   const other = await createUser();
   assert.equal((await api('GET', '/listing', { token: other.token })).body.listing, null);
   assertError(await api('DELETE', '/listing', { token: other.token }), 404, 'NO_LISTING');

@@ -2,7 +2,7 @@
 
 const express = require('express');
 const { z } = require('zod');
-const db = require('../db/pool');
+const store = require('../store');
 const { AppError } = require('../middleware/errors');
 const { validate } = require('../middleware/validate');
 const { limiter } = require('../middleware/rate-limit');
@@ -26,15 +26,14 @@ router.put('/', writes, validate(surveyors.SurveyorSchema), async (req, res) => 
 });
 
 router.patch('/availability', writes, validate(z.object({ isAvailable: z.boolean() })), async (req, res) => {
-  await db.query('UPDATE surveyors SET is_available = ? WHERE user_id = ?', [req.body.isAvailable ? 1 : 0, req.user.id]);
+  await store.setListingAvailable('owner', req.user.id, req.body.isAvailable);
   const listing = await surveyors.findFull('owner', req.user.id);
   if (!listing) throw noListing();
   res.json({ listing });
 });
 
 router.delete('/', writes, async (req, res) => {
-  const result = await db.query('DELETE FROM surveyors WHERE user_id = ?', [req.user.id]);
-  if (!result.affectedRows) throw noListing();
+  if (!(await store.deleteListing('owner', req.user.id))) throw noListing();
   res.json({ ok: true });
 });
 

@@ -23,8 +23,11 @@ function getConfig() {
   const production = env === 'production';
   const vercel = Boolean(process.env.VERCEL); // set by Vercel itself
 
-  const required = ['DB_NAME', 'DB_USER', 'JWT_SECRET'];
-  if (production) required.push('DB_PASSWORD', 'APP_URL', 'SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD', 'MAIL_FROM');
+  const mongoUri = process.env.MONGODB_URI || null; // set: MongoDB, otherwise MySQL
+
+  const required = ['JWT_SECRET', ...(mongoUri ? [] : ['DB_NAME', 'DB_USER'])];
+  if (production && !mongoUri) required.push('DB_PASSWORD');
+  if (production) required.push('APP_URL', 'SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD', 'MAIL_FROM');
   if (production && vercel) required.push('PROXY_SECRET', 'CRON_SECRET');
   const missing = required.filter((name) => !process.env[name]);
   if (missing.length) throw new Error(`Missing environment variables: ${missing.join(', ')}.`);
@@ -34,8 +37,8 @@ function getConfig() {
   for (const name of ['PROXY_SECRET', 'CRON_SECRET']) {
     if (process.env[name] && process.env[name].length < 16) throw new Error(`${name} must be at least 16 characters.`);
   }
-  // There the database is always reached over the internet.
-  if (production && vercel && !bool('DB_SSL')) throw new Error('DB_SSL must be true on Vercel.');
+  // There the database is always reached over the internet. (A mongodb+srv address is always encrypted.)
+  if (production && vercel && !mongoUri && !bool('DB_SSL')) throw new Error('DB_SSL must be true on Vercel.');
 
   cached = Object.freeze({
     env,
@@ -46,6 +49,7 @@ function getConfig() {
     host: process.env.HOST || (production ? '127.0.0.1' : '0.0.0.0'),
     appUrl: (process.env.APP_URL || 'http://localhost:5173').replace(/\/+$/, ''),
     runMigrations: bool('RUN_MIGRATIONS_ON_START'),
+    mongoUri,
     db: {
       host: process.env.DB_HOST || '127.0.0.1',
       port: int('DB_PORT', 3306, 65535),

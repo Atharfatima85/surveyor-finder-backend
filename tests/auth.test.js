@@ -3,8 +3,7 @@
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const bcrypt = require('bcryptjs');
-const { PASSWORD, db, outbox, start, stop, reset, api, assertError, errorPaths, createUser, listingBody, lastMail, wrongCode, waitFor } = require('./helpers');
-const { cleanUp } = require('../src/services/cleanup');
+const { PASSWORD, store, data, outbox, start, stop, reset, api, assertError, errorPaths, createUser, listingBody, lastMail, wrongCode, waitFor } = require('./helpers');
 
 before(start);
 after(stop);
@@ -14,7 +13,7 @@ const EMAIL = 'ann@example.test';
 const post = (path, body, options) => api('POST', `/auth${path}`, { body, ...options });
 const signup = (changes) => post('/signup', { name: 'Ann Smith', email: EMAIL, password: PASSWORD, ...changes });
 const login = (password = PASSWORD, email = EMAIL) => post('/login', { email, password, client: 'mobile' });
-const ageCodes = (minutes) => db.query('UPDATE email_codes SET created_at = DATE_SUB(created_at, INTERVAL ? MINUTE), expires_at = DATE_SUB(expires_at, INTERVAL ? MINUTE)', [minutes, minutes]);
+const { ageCodes } = data;
 
 test('sign-up, verification and sign-in', async () => {
   const created = await signup({ email: '  Ann@Example.TEST ', role: 'admin' });
@@ -86,7 +85,7 @@ test('five wrong tries are remembered and kill the code', async () => {
   const { code } = lastMail(EMAIL);
   for (let i = 1; i <= 5; i += 1) {
     assertError(await post('/verify-email', { verificationToken, code: wrongCode(code) }), 400, 'INVALID_CODE');
-    assert.equal((await db.query('SELECT attempts FROM email_codes'))[0].attempts, i);
+    assert.equal(await data.wrongTries(), i);
   }
   assertError(await post('/verify-email', { verificationToken, code }), 400, 'INVALID_CODE');
 });
@@ -95,15 +94,15 @@ test('parallel guesses all count, and the fifth try may still be right', async (
   const { verificationToken } = (await signup()).body;
   const { code } = lastMail(EMAIL);
   await Promise.all([1, 2, 3, 4].map(() => post('/verify-email', { verificationToken, code: wrongCode(code) })));
-  assert.equal((await db.query('SELECT attempts FROM email_codes'))[0].attempts, 4);
+  assert.equal(await data.wrongTries(), 4);
   assert.equal((await post('/verify-email', { verificationToken, code })).status, 200);
 });
 
 test('a code expires after 15 minutes', async () => {
   const { verificationToken } = (await signup()).body;
   const { code } = lastMail(EMAIL);
-  const [row] = await db.query('SELECT TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(), expires_at) AS seconds FROM email_codes');
-  assert.ok(row.seconds > 880 && row.seconds <= 900, String(row.seconds));
+  const seconds = await data.codeSecondsLeft();
+  assert.ok(seconds > 880 && seconds <= 900, String(seconds));
   await ageCodes(16);
   assertError(await post('/verify-email', { verificationToken, code }), 400, 'INVALID_CODE');
 });
@@ -128,7 +127,7 @@ test('parallel sign-ups with one address: a token only confirms the password it 
     const answers = await Promise.all(passwords.map((password) => signup({ password })));
     assert.deepEqual(answers.map((answer) => answer.status), [201, 201, 201, 201], answers.map((answer) => answer.text).join());
     assert.equal(outbox.length, 1);
-    const [{ password_hash: hash }] = await db.query('SELECT password_hash FROM users');
+    const hash = await data.passwordHash();
     const { code } = lastMail(EMAIL);
     for (const [index, answer] of answers.entries()) {
       const expected = (await bcrypt.compare(passwords[index], hash)) ? 200 : 400;
@@ -155,7 +154,7 @@ test('a sign-in with the old password that overlaps a password change gets no se
   const { compare } = bcrypt;
   t.mock.method(bcrypt, 'compare', async (...args) => {
     const matches = await compare(...args);
-    await db.query('UPDATE users SET password_hash = ? WHERE id = ?', [newHash, user.id]);
+    await store.setPassword(user.id, newHash);
     return matches;
   });
   assertError(await login(), 401, 'INVALID_CREDENTIALS');
@@ -173,7 +172,7 @@ test('reset password', async () => {
 
   const change = (body) => post('/reset-password', { email: EMAIL, code, password: 'Brand-new-pass1', ...body });
   assertError(await change({ code: wrongCode(code) }), 400, 'INVALID_CODE');
-  assert.equal((await db.query('SELECT attempts FROM email_codes'))[0].attempts, 1);
+  assert.equal(await data.wrongTries(), 1);
   assertError(await change({ email: 'nobody@example.test' }), 400, 'INVALID_CODE');
   assertError(await change({ password: 'short' }), 400, 'VALIDATION_ERROR');
   assert.deepEqual((await change()).body, { ok: true });
@@ -233,7 +232,7 @@ test('delete account removes everything that belongs to it', async () => {
   assertError(await post('/delete-account', { password: 'Wrong-pass1' }, { token: user.token }), 400, 'WRONG_PASSWORD');
   assert.deepEqual((await post('/delete-account', { password: PASSWORD }, { token: user.token })).body, { ok: true });
   for (const table of ['users', 'surveyors', 'refresh_tokens', 'email_codes']) {
-    assert.equal(Number((await db.query(`SELECT COUNT(*) AS total FROM ${table}`))[0].total), 0, table);
+    assert.equal(await data.count(table), 0, table);
   }
   assertError(await api('GET', '/auth/me', { token: user.token }), 401, 'UNAUTHENTICATED');
 });
@@ -260,9 +259,10 @@ test('clean-up removes only what has expired', async () => {
   await createUser({ email: 'old@example.test', verified: false });
   await createUser({ email: 'fresh@example.test', verified: false });
   const kept = await createUser({ email: EMAIL });
-  await db.query("UPDATE users SET updated_at = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 8 DAY) WHERE email IN ('old@example.test', ?)", [EMAIL]);
-  await db.query("INSERT INTO refresh_tokens (user_id, family_id, token_hash, expires_at) VALUES (?, 'x', 'x', DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 DAY))", [kept.id]);
-  await cleanUp();
-  assert.deepEqual((await db.query('SELECT email FROM users ORDER BY email')).map((user) => user.email), [EMAIL, 'fresh@example.test']);
-  assert.equal((await db.query('SELECT id FROM refresh_tokens WHERE user_id = ?', [kept.id])).length, 1);
+  await data.ageUsers(['old@example.test', EMAIL], 8);
+  await data.expireTokens();
+  await store.addToken(kept.id, 'x', 'x', 1);
+  await store.cleanUp();
+  assert.deepEqual(await data.emails(), [EMAIL, 'fresh@example.test']);
+  assert.equal(await data.count('refresh_tokens'), 1);
 });

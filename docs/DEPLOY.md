@@ -39,7 +39,7 @@ First administrator: sign up on the website, confirm the e-mail address, then on
 
 The old version (Vercel + MongoDB) keeps running until the new one is checked. Just before the switch:
 
-1. Save the current list again: `GET https://surveyor-finder-frontend.vercel.app/api/surveyors` to a JSON file.
+1. Export the `surveyors` collection from MongoDB to a JSON file (once the new version runs on Vercel, the old address of the list is gone).
 2. On the server: `node scripts/import-legacy.js <file>`. Set LEGACY_ADMIN_EMAIL and LEGACY_ADMIN_PASSWORD for that one command to create the old login as administrator.
 3. Compare the number of surveyors, then delete the JSON file from the server. Never commit it: it holds personal data.
 

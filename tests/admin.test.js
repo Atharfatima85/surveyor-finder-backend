@@ -2,7 +2,7 @@
 
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
-const { db, geo, outbox, start, stop, reset, api, assertError, createUser, listingBody, lastMail } = require('./helpers');
+const { store, data, geo, outbox, start, stop, reset, api, assertError, createUser, listingBody, lastMail } = require('./helpers');
 
 before(start);
 after(stop);
@@ -31,9 +31,8 @@ test('every administrator address refuses everybody else', async () => {
     assertError(await api(method, `/admin${path}`, { body }), 401, 'UNAUTHENTICATED');
     assertError(await api(method, `/admin${path}`, { body, token: owner.token }), 403, 'FORBIDDEN');
   }
-  const rows = await db.query('SELECT status, version FROM surveyors');
-  assert.deepEqual(rows.map((row) => [row.status, row.version]), [['pending', 1]]);
-  await db.query("UPDATE users SET role = 'user' WHERE id = ?", [admin.id]);
+  assert.deepEqual((await data.listings()).map((row) => [row.status, row.version]), [['pending', 1]]);
+  await store.setUserRole(admin.id, 'user');
   assertError(await call('GET', '/users'), 403, 'FORBIDDEN'); // a lost role counts at once
 });
 
@@ -135,18 +134,17 @@ test('people: list, pages and disabling', async () => {
 test('two administrators who disable each other: one stays', async () => {
   const other = await createUser({ role: 'admin' });
   for (let i = 0; i < 10; i += 1) {
-    await db.query("UPDATE users SET status = 'active'");
-    await db.query('UPDATE refresh_tokens SET revoked_at = NULL');
+    await data.activateEverybody();
     await Promise.all([
       call('PATCH', `/users/${other.id}`, { status: 'disabled' }),
       api('PATCH', `/admin/users/${admin.id}`, { token: other.token, body: { status: 'disabled' } }),
     ]);
-    assert.equal((await db.query("SELECT id FROM users WHERE status = 'active'")).length, 1);
+    assert.equal(await data.activeUsers(), 1);
   }
 });
 
 test('an outage of the location service changes nothing', async () => {
   geo.down = true;
   assertError(await call('POST', '/surveyors', listingBody()), 503, 'LOCATION_SERVICE_DOWN');
-  assert.equal((await db.query('SELECT id FROM surveyors')).length, 0);
+  assert.equal(await data.count('surveyors'), 0);
 });

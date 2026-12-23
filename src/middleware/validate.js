@@ -1,5 +1,6 @@
 'use strict';
 
+const store = require('../store');
 const { AppError } = require('./errors');
 
 function parse(schema, value) {
@@ -14,9 +15,9 @@ const validate = (schema) => (req, res, next) => {
   next();
 };
 
-/** Ids in addresses are digits only; anything else is "not found" and never reaches SQL. */
+/** Anything that does not look like an id is "not found" and never reaches the database. */
 function assertId(value) {
-  if (!/^\d{1,18}$/.test(value)) throw new AppError(404, 'NOT_FOUND', 'Not found.');
+  if (!store.isId(value)) throw new AppError(404, 'NOT_FOUND', 'Not found.');
   return value;
 }
 

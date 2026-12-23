@@ -4,7 +4,7 @@ const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
-const { PASSWORD, db, start, stop, reset, api, assertError, createUser } = require('./helpers');
+const { PASSWORD, data, start, stop, reset, api, assertError, createUser } = require('./helpers');
 
 before(start);
 after(stop);
@@ -14,7 +14,7 @@ const refresh = (refreshToken) => api('POST', '/auth/refresh', { body: { client:
 const logout = (refreshToken) => api('POST', '/auth/logout', { body: { refreshToken } });
 const secondDevice = async ({ email }) => (await api('POST', '/auth/login', { body: { email, password: PASSWORD, client: 'mobile' } })).body;
 const me = (token) => api('GET', '/auth/me', { token });
-const ageUse = (seconds) => db.query('UPDATE refresh_tokens SET used_at = DATE_SUB(used_at, INTERVAL ? SECOND)', [seconds]);
+const ageUse = data.ageTokenUse;
 
 test('refresh tokens rotate, with a short grace for the old one', async () => {
   const user = await createUser();
@@ -64,7 +64,7 @@ test('missing, unknown and expired refresh tokens', async () => {
   assertError(await refresh(undefined), 401, 'SESSION_EXPIRED');
   assertError(await refresh('unknown'), 401, 'SESSION_EXPIRED');
   assertError(await api('POST', '/auth/refresh'), 401, 'SESSION_EXPIRED');
-  await db.query('UPDATE refresh_tokens SET expires_at = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 SECOND)');
+  await data.expireTokens();
   assertError(await refresh(user.refreshToken), 401, 'SESSION_EXPIRED');
 });
 

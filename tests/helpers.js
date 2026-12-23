@@ -3,19 +3,21 @@
 // Must be loaded before anything from src/: the configuration is read only once.
 process.env.NODE_ENV = 'test';
 process.env.DB_NAME ||= 'surveyor_finder_test';
-if (!process.env.DB_NAME.includes('_test')) throw new Error('Tests only run against a database with "_test" in its name.');
+// TEST_MONGODB_URI runs the same tests on MongoDB. MONGODB_URI itself is never used: it may be the live database.
+process.env.MONGODB_URI = process.env.TEST_MONGODB_URI || '';
+const databaseName = process.env.MONGODB_URI ? new URL(process.env.MONGODB_URI).pathname : process.env.DB_NAME;
+if (!databaseName.includes('_test')) throw new Error('Tests only run against a database with "_test" in its name.');
 
 const assert = require('node:assert/strict');
 const bcrypt = require('bcryptjs');
-const db = require('../src/db/pool');
-const { runMigrations } = require('../src/db/migrate');
+const store = require('../src/store');
+const data = require('./data');
 const { createApp } = require('../src/app');
 const sessions = require('../src/services/sessions');
 const geoService = require('../src/services/geo');
 const { outbox } = require('../src/services/mailer');
 
 const PASSWORD = 'Passw0rd-one';
-const TABLES = ['surveyors', 'email_codes', 'refresh_tokens', 'rate_limits', 'users'];
 
 // What the fake location services answer. A test may replace any of these.
 const geo = {};
@@ -58,7 +60,7 @@ global.fetch = async (input, options) => {
 let server;
 
 async function start() {
-  await runMigrations({ log: () => {} });
+  await store.prepare({ log: () => {} });
   await new Promise((resolve, reject) => {
     server = createApp().listen(0, '127.0.0.1', (error) => (error ? reject(error) : resolve()));
   });
@@ -71,11 +73,11 @@ async function stop() {
     server.closeAllConnections();
     await new Promise((resolve) => { server.close(resolve); });
   }
-  await db.close();
+  await store.close();
 }
 
 async function reset() {
-  for (const table of TABLES) await db.query(`DELETE FROM ${table}`);
+  await data.clear();
   outbox.length = 0;
   resetGeo();
 }
@@ -103,11 +105,7 @@ let counter = 0;
 
 /** Creates a person directly in the database (cheap password hash) with a signed-in session. */
 async function createUser({ name = 'Test Person', email = `person${counter += 1}@example.test`, role = 'user', status = 'active', verified = true } = {}) {
-  const result = await db.query(
-    `INSERT INTO users (name, email, password_hash, role, status, email_verified_at) VALUES (?, ?, ?, ?, ?, ${verified ? 'UTC_TIMESTAMP()' : 'NULL'})`,
-    [name, email, await bcrypt.hash(PASSWORD, 4), role, status]
-  );
-  const id = String(result.insertId);
+  const id = await data.addUser({ name, email, passwordHash: await bcrypt.hash(PASSWORD, 4), role, status, verified });
   const session = await sessions.createSession(id);
   return { id, email, token: session.accessToken, refreshToken: session.refreshToken };
 }
@@ -136,4 +134,4 @@ async function waitFor(check) {
   throw new Error('Timed out while waiting.');
 }
 
-module.exports = { PASSWORD, db, geo, outbox, start, stop, reset, api, assertError, errorPaths, createUser, listingBody, lastMail, wrongCode, waitFor };
+module.exports = { PASSWORD, store, data, geo, outbox, start, stop, reset, api, assertError, errorPaths, createUser, listingBody, lastMail, wrongCode, waitFor };

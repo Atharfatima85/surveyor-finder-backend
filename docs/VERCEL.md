@@ -9,31 +9,19 @@ The site runs on Vercel for now. The setup for a server of our own (Hostinger VP
 
 Visitors and the mobile app only use the website's address. `api/proxy.js` in the website project passes `/api` on to the backend, because the browser sends the sign-in cookie only to its own site. It also sends the visitor's network address, which the rate limits need.
 
-What is different from the server, all switched on by the `VERCEL` variable that Vercel sets itself: rate limits are kept in the database (table `rate_limits`), mail sent after the answer keeps the function alive, the clean-up runs once a day as a cron job, and the database connection must be encrypted.
+The database is the MongoDB of the first version (Atlas, `MONGODB_URI`). When that variable is set the backend uses MongoDB, otherwise MySQL. Both have the same functions, in `src/store/mongo.js` and `src/store/mysql.js`: a change in one belongs in the other too.
 
-## 1. Database
+What else is different from the server, all switched on by the `VERCEL` variable that Vercel sets itself: rate limits are kept in the database, mail sent after the answer keeps the function alive, and the clean-up runs once a day as a cron job.
 
-Vercel has no MySQL. The database is a free TiDB Cloud Starter instance (MySQL compatible, AWS us-west-2, Oregon), so the functions run in the matching region `pdx1` (`regions` in both `vercel.json` files; change both if the database moves). It was created without an account and is deleted on 22 January 2027 unless somebody claims it with the claim link before then.
-
-Free quota per month: 5 GiB of rows and 50 million request units. When it is used up, TiDB refuses new connections until the next month or until a spending limit is set.
-
-Another MySQL 8 provider works too. If it has its own CA certificate, put that into `DB_SSL_CA`. It must accept connections from any address, since Vercel has no fixed one.
-
-TiDB cannot index a column in the statement that adds it: use two statements in a migration.
-
-## 2. Environment variables
+## 1. Environment variables
 
 Backend project (Production):
 
 | Name | Value |
 |---|---|
+| `MONGODB_URI` | Address of the MongoDB, with the database name. There since the first version |
 | `APP_URL` | Address of the website, https |
-| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | From the database provider |
-| `DB_SSL` | `true` |
-| `DB_SSL_CA` | CA certificate of the provider. Leave out if it uses a public one |
-| `JWT_SECRET` | New: `openssl rand -hex 32` |
-| `PROXY_SECRET` | New: `openssl rand -hex 32` |
-| `CRON_SECRET` | New: `openssl rand -hex 32` |
+| `JWT_SECRET`, `PROXY_SECRET`, `CRON_SECRET` | Random, each `openssl rand -hex 32` |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` | As in the local `.env` |
 
 Website project (Production):
@@ -44,28 +32,25 @@ Website project (Production):
 | `PROXY_SECRET` | The same value as in the backend project |
 | `VITE_SUPPORT_EMAIL` | Contact address on the privacy page |
 
-The old variables (`MONGODB_URI`, `FRONTEND_URL`, `VITE_API_URL`) are no longer used. Remove them once the new version is checked. A changed variable counts only after a new deployment.
+A changed variable counts only after a new deployment. Do not give the preview environment the live database.
 
-Do not give the preview environment the production database.
+## 2. Prepare the database, from the PC
 
-## 3. Tables and old data, from the PC
+With `MONGODB_URI` and `JWT_SECRET` set for that one command, run `npm run migrate:status` and then `npm run migrate` in `backend`. It creates the indexes and adds what the new version needs to the old surveyor records (status, version, today's spelling of phone and postcode). It deletes nothing and can run again. The old version keeps working with these records.
 
-Put the database settings in a file outside the repository, for example `D:\surveyor-finder\vercel.env`, and run in `backend`:
+First administrator: sign up on the website, confirm the address, then `npm run make-admin -- <e-mail>` with the same variables.
 
-```
-node --env-file=../vercel.env src/db/migrate.js
-node --env-file=../vercel.env scripts/import-legacy.js <surveyors.json>
-```
+## 3. Tests
 
-The first command creates the tables, the second brings over the surveyors. With `LEGACY_ADMIN_EMAIL` and `LEGACY_ADMIN_PASSWORD` in the file it also creates the old login as administrator. Save a fresh list just before (see "Bring over the old data" in DEPLOY.md): once the new version is live, the old address of that list is gone.
+`npm test` uses MySQL. With `TEST_MONGODB_URI` (a local replica set, database name with `_test` in it) the same tests run on MongoDB.
 
 ## 4. Go live
 
-Vercel publishes the `main` branch by itself, so merge only when steps 1 to 3 are done. Backend first, then the website.
+Vercel publishes the `main` branch by itself, so merge only when steps 1 and 2 are done. Backend first, then the website.
 
 Check `https://<website>/api/v1/health` (must answer `{"status":"ok"}`), then sign in, search, and ask for a new password.
 
-To go back: in the Vercel dashboard, open the previous deployment of each project and choose "Instant Rollback". The old version still uses its own MongoDB.
+To go back: in the Vercel dashboard, open the previous deployment of each project and choose "Instant Rollback". The old version works with the same MongoDB.
 
 ## Later updates
 
@@ -73,4 +58,6 @@ Run the migration command first, then push to `main`.
 
 ## Moving to the Hostinger server later
 
-Copy the database, follow DEPLOY.md, set `APP_URL` to the new address, and leave out `PROXY_SECRET` and `CRON_SECRET`. A published app keeps using the address it was built with (`mobile/eas.json`), so publish it with the final domain, or keep the Vercel site up for old versions of the app.
+Follow DEPLOY.md and leave out `MONGODB_URI`, `PROXY_SECRET` and `CRON_SECRET`: the backend then uses MySQL. `scripts/import-legacy.js` brings over surveyors of the first version only. Accounts and listings made on Vercel need an export from MongoDB, which does not exist yet.
+
+A published app keeps using the address it was built with (`mobile/eas.json`), so publish it with the final domain, or keep the Vercel site up for old versions of the app.

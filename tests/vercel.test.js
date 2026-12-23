@@ -8,7 +8,7 @@ process.env.CRON_SECRET = 'cron-secret-for-tests';
 
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
-const { PASSWORD, db, start, stop, reset, api, assertError, createUser, lastMail, waitFor } = require('./helpers');
+const { PASSWORD, store, data, start, stop, reset, api, assertError, createUser, lastMail, waitFor } = require('./helpers');
 
 // Stands in for Vercel: collects what the function asks to wait for.
 let waiting = [];
@@ -28,9 +28,8 @@ test('limits count per visitor and are kept in the database', async () => {
   for (let i = 0; i < 10; i += 1) assert.equal((await signup(from('203.0.113.1'))).status, 400);
   assertError(await signup(from('203.0.113.1')), 429, 'RATE_LIMITED');
   assert.equal((await signup(from('203.0.113.2'))).status, 400);
-  const rows = await db.query('SELECT hits FROM rate_limits ORDER BY hits');
-  assert.deepEqual(rows.map((row) => Number(row.hits)), [1, 11]);
-  await db.query('UPDATE rate_limits SET resets_at = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 SECOND)');
+  assert.deepEqual(await data.hits(), [1, 11]);
+  await data.expireLimits();
   assert.equal((await signup(from('203.0.113.1'))).status, 400);
 });
 
@@ -58,9 +57,10 @@ test('the function stays alive until the reset mail is sent', async () => {
 });
 
 test('the daily clean-up needs its secret', async () => {
-  await db.query("INSERT INTO rate_limits (id, hits, resets_at) VALUES ('old', 1, '2020-01-01')");
+  await store.countHit('old', 60);
+  await data.expireLimits();
   assertError(await api('GET', '/cron/cleanup'), 401, 'UNAUTHORIZED');
   assertError(await api('GET', '/cron/cleanup', { token: 'wrong' }), 401, 'UNAUTHORIZED');
   assert.equal((await api('GET', '/cron/cleanup', { token: process.env.CRON_SECRET })).status, 200);
-  assert.deepEqual(await db.query('SELECT id FROM rate_limits'), []);
+  assert.equal(await data.count('rate_limits'), 0);
 });

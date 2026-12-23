@@ -5,7 +5,7 @@ const fs = require('fs');
 const express = require('express');
 const helmet = require('helmet');
 const compression = require('compression');
-const db = require('./db/pool');
+const store = require('./store');
 const { getConfig } = require('./config/env');
 const { requireAuth, requireAdmin } = require('./middleware/auth');
 const { apiNotFound, errorHandler, sendError } = require('./middleware/errors');
@@ -39,7 +39,7 @@ function createApp() {
 
   api.get('/health', async (req, res) => {
     try {
-      await db.query('SELECT 1');
+      await store.ping();
       res.json({ status: 'ok' });
     } catch (error) {
       console.error(`[health] ${error.message}`);

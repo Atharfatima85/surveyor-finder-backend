@@ -11,11 +11,11 @@ try {
 }
 
 const { createApp } = require('./src/app');
-const db = require('./src/db/pool');
+const store = require('./src/store');
 const { startCleanup } = require('./src/services/cleanup');
 
 async function main() {
-  if (config.runMigrations) await require('./src/db/migrate').runMigrations();
+  if (config.runMigrations) await store.prepare();
   const server = createApp().listen(config.port, config.host, (error) => {
     if (error) {
       console.error(`[server] ${error.message}`);
@@ -27,7 +27,7 @@ async function main() {
 
   const shutdown = () => {
     server.close(async () => {
-      await db.close();
+      await store.close();
       process.exit(0);
     });
     setTimeout(() => process.exit(1), 10000).unref();

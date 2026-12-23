@@ -2,7 +2,7 @@
 
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
-const { db, geo, start, stop, reset, api, assertError, createUser, listingBody } = require('./helpers');
+const { store, data, geo, start, stop, reset, api, assertError, createUser, listingBody } = require('./helpers');
 
 before(start);
 after(stop);
@@ -24,12 +24,12 @@ const names = (answer) => answer.body.results.map((item) => item.name);
 test('results hold no address, full postcode, coordinates or e-mail', async () => {
   const owner = await createUser({ email: 'owner@example.test' });
   await api('PUT', '/listing', { token: owner.token, body: listingBody({ address: '12 Secret Lane' }) });
-  await db.query("UPDATE surveyors SET status = 'approved'");
+  await data.setListings('approved');
   geo.osrm = () => ({ distances: [[1609.344 * 2.04]], durations: [[610]] });
   const answer = await search({ q: 'e2 0aa' });
   assert.equal(answer.status, 200);
   const [{ id, ...result }] = answer.body.results;
-  assert.match(id, /^\d+$/);
+  assert.ok(store.isId(id), id);
   assert.deepEqual(result, {
     name: 'Sam Surveyor', phone: '07700900123', postcodeArea: 'E1', areas: ['Whitechapel'], availableDays: ['Monday', 'Tuesday'], timeSlots: ['Morning'],
     distanceMiles: 2, durationMinutes: 10,
@@ -83,7 +83,7 @@ test('pending, rejected, switched-off and disabled people stay hidden', async ()
   const setAvailable = (isAvailable) => api('PATCH', '/listing/availability', { token: owner.token, body: { isAvailable } });
   const setAccount = (status) => api('PATCH', `/admin/users/${owner.id}`, { token: admin.token, body: { status } });
   for (const [status, expected] of [['pending', 0], ['rejected', 0], ['approved', 1]]) {
-    await db.query('UPDATE surveyors SET status = ?', [status]);
+    await data.setListings(status);
     assert.equal(await count(), expected, status);
   }
   await setAvailable(false);
@@ -98,10 +98,7 @@ test('pending, rejected, switched-off and disabled people stay hidden', async ()
 test('at most 25, the nearest ones, also with the largest listings', async () => {
   const first = await add({ name: 'Template', areas: Array.from({ length: 20 }, (_, i) => `${i}`.padEnd(60, '家')), address: '家'.repeat(255) });
   for (let batch = 0; batch < 6; batch += 1) {
-    await db.query(
-      `INSERT INTO surveyors (name, phone, address, postcode, latitude, longitude, areas, available_days, time_slots, status)
-       SELECT 'Copy', phone, address, postcode, latitude + ${2 ** batch * 0.01}, longitude, areas, available_days, time_slots, status FROM surveyors`
-    );
+    await data.copyListings(2 ** batch * 0.01);
   }
   const answer = await search({ q: 'E1 6BG' });
   assert.equal(answer.status, 200, answer.text);

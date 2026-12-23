@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const express = require('express');
 const { getConfig } = require('../config/env');
 const { AppError } = require('../middleware/errors');
-const { cleanUp } = require('../services/cleanup');
+const store = require('../store');
 
 const router = express.Router();
 const digest = (value) => crypto.createHash('sha256').update(value).digest();
@@ -15,7 +15,7 @@ router.get('/cleanup', async (req, res) => {
   if (!cronSecret || !crypto.timingSafeEqual(digest(req.get('authorization') || ''), digest(`Bearer ${cronSecret}`))) {
     throw new AppError(401, 'UNAUTHORIZED', 'This address is not public.');
   }
-  await cleanUp();
+  await store.cleanUp();
   res.json({ ok: true });
 });
 

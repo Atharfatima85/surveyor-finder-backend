@@ -53,10 +53,3 @@ async function runMigrations({ log = console.log, statusOnly = false } = {}) {
 }
 
 module.exports = { runMigrations };
-
-if (require.main === module) {
-  runMigrations({ statusOnly: process.argv.includes('--status') }).catch((error) => {
-    console.error(`[migrate] ${error.message}`);
-    process.exitCode = 1;
-  });
-}
