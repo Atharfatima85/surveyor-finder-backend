@@ -13,7 +13,13 @@ What is different from the server, all switched on by the `VERCEL` variable that
 
 ## 1. Database
 
-Vercel has no MySQL. Create one at a provider, MySQL 8, in or near Frankfurt: the functions run there (`regions` in both `vercel.json` files; change both if the database is somewhere else). Aiven for MySQL works; it has its own CA certificate, which goes into `DB_SSL_CA`. The provider must accept connections from any address, since Vercel has no fixed one.
+Vercel has no MySQL. The database is a free TiDB Cloud Starter instance (MySQL compatible, AWS us-west-2, Oregon), so the functions run in the matching region `pdx1` (`regions` in both `vercel.json` files; change both if the database moves). It was created without an account and is deleted on 22 January 2027 unless somebody claims it with the claim link before then.
+
+Free quota per month: 5 GiB of rows and 50 million request units. When it is used up, TiDB refuses new connections until the next month or until a spending limit is set.
+
+Another MySQL 8 provider works too. If it has its own CA certificate, put that into `DB_SSL_CA`. It must accept connections from any address, since Vercel has no fixed one.
+
+TiDB cannot index a column in the statement that adds it: use two statements in a migration.
 
 ## 2. Environment variables
 
