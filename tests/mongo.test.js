@@ -17,20 +17,21 @@ test('the records of the first version are completed once and work like all othe
     name, phone: '7700 900123', address: '1 Example Street, London E1 6BG', latitude: 51.5168, longitude: -0.0743, postcode: '',
     areas: ['Bow'], availableDays: ['Monday'], timeSlots: ['Morning'], isAvailable: true, createdAt, __v: 0, ...changes,
   });
-  await store.database().collection('surveyors').insertMany([old('Ann'), old('Bob', { phone: 'ask office', postcode: 'e20aa' })]);
+  await store.database().collection('surveyors').insertMany([old('Ann'), old('Bob', { phone: '+44 7700 900 123', postcode: 'e20aa' })]);
   const log = [];
   await store.prepare({ log: (line) => log.push(line), statusOnly: true });
   assert.match(log.join(), /2 listings/);
   assert.equal((await store.database().collection('surveyors').findOne({ name: 'Ann' })).status, undefined);
-  await store.prepare({ log: (line) => log.push(line) });
-  assert.match(log.join(), /check the phone number and postcode of Bob/);
+  await store.prepare({ log: () => {} });
 
   const { token } = await createUser({ role: 'admin' });
   const list = async () => (await api('GET', '/admin/surveyors', { token })).body.surveyors;
   const [ann, bob] = await list();
-  assert.deepEqual([ann.phone, ann.postcode, ann.status, ann.version, ann.ownerEmail], ['07700900123', 'E1 6BG', 'approved', 1, null]);
-  assert.deepEqual([bob.phone, bob.postcode], ['ask office', 'E2 0AA']);
-  assert.equal((await api('GET', '/search?q=E1', { token })).body.results.length, 2);
+  assert.deepEqual([ann.phone, ann.postcode, ann.status, ann.version, ann.ownerEmail], ['7700 900123', '', 'approved', 1, null]);
+  assert.deepEqual([bob.phone, bob.postcode], ['+44 7700 900 123', 'e20aa']);
+  const { results } = (await api('GET', '/search?q=E1', { token })).body;
+  assert.deepEqual(results.map((item) => item.postcodeArea).sort(), ['', 'E2']); // never the whole postcode
+  assert.deepEqual(results.map((item) => item.phone), ['07700900123', '07700900123']);
 
   await api('PATCH', `/admin/surveyors/${ann.id}/availability`, { token, body: { isAvailable: false } });
   await store.prepare({ log: () => {} });

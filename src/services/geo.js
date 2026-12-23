@@ -33,7 +33,7 @@ function normalisePostcode(text) {
 }
 
 /** First half of a postcode ("E1 6BG" -> "E1"): enough to know the area, not the address. */
-const outcodeOf = (postcode) => String(postcode).split(' ')[0];
+const outcodeOf = (postcode) => (normalisePostcode(postcode) || '').split(' ')[0];
 
 async function lookup(kind, code) {
   const data = await getJson(`https://api.postcodes.io/${kind}/${encodeURIComponent(code)}`);

@@ -38,7 +38,7 @@ A changed variable counts only after a new deployment. Do not give the preview e
 
 ## 2. Prepare the database, from the PC
 
-With `MONGODB_URI` and `JWT_SECRET` set for that one command, run `npm run migrate:status` and then `npm run migrate` in `backend`. It creates the indexes and adds what the new version needs to the old surveyor records (status, version, today's spelling of phone and postcode). It deletes nothing and can run again. The old version keeps working with these records.
+With `MONGODB_URI` and `JWT_SECRET` set for that one command, run `npm run migrate:status` and then `npm run migrate` in `backend`. It creates the indexes and adds what the new version needs to the old surveyor records (status and version). What is in them already stays as it is. It can run again. The old version keeps working with these records.
 
 First administrator: sign up on the website, confirm the address, then `npm run make-admin -- <e-mail>` with the same variables.
 

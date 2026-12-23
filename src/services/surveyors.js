@@ -65,7 +65,7 @@ const toFull = (row) => ({
 const toPublic = (row) => ({
   id: String(row.id),
   name: row.name,
-  phone: row.phone,
+  phone: ukPhone.safeParse(row.phone).data ?? row.phone, // records of the first version may lack the 0 needed to call
   postcodeArea: geo.outcodeOf(row.postcode),
   areas: row.areas,
   availableDays: row.available_days,

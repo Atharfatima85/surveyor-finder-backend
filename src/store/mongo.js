@@ -305,10 +305,8 @@ async function transaction(fn) {
     session.withTransaction(() => fn(make(session)), { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } }));
 }
 
-/** Creates the indexes and completes the records of the first version. Can run again at any time; it removes nothing. */
+/** Creates the indexes and adds the new fields to the records of the first version. Can run again at any time. */
 async function prepare({ log = console.log, statusOnly = false } = {}) {
-  const { SurveyorSchema } = require('../services/surveyors');
-  const { normalisePostcode } = require('../services/geo');
   const db = database();
   const old = await db.collection('surveyors').find({ status: { $exists: false } }).toArray();
   log(`[mongo] ${old.length} listings of the first version to complete`);
@@ -323,14 +321,11 @@ async function prepare({ log = console.log, statusOnly = false } = {}) {
     { key: { status: 1, isAvailable: 1 } },
   ]);
 
+  // Only adds fields: what is in the records already stays exactly as it was written.
   for (const doc of old) {
-    // Phone and postcode in today's spelling; what does not fit today's rules stays as it is.
-    const phone = SurveyorSchema.shape.phone.safeParse(doc.phone);
-    const postcode = normalisePostcode(doc.postcode || '') || normalisePostcode(doc.address) || doc.postcode || '';
     await db.collection('surveyors').updateOne({ _id: doc._id, status: { $exists: false } }, {
-      $set: { status: 'approved', rejectionReason: null, version: 1, phone: phone.success ? phone.data : doc.phone, postcode, updatedAt: doc.createdAt || new Date() },
+      $set: { status: 'approved', rejectionReason: null, version: 1, updatedAt: doc.createdAt || new Date() },
     });
-    if (!phone.success || !postcode) log(`[mongo] please check the phone number and postcode of ${doc.name}`);
   }
   log('[mongo] ready');
 }
